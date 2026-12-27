@@ -1,0 +1,34 @@
+cat >> .gitignore <<'EOF'
+# Environment variables
+.env
+.env.*
+.env-*
+!.env-example
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Datasets and generated artifacts
+data/
+embeddings/
+outputs/
+results/
+models/
+*.npy
+*.npz
+*.pt
+*.pth
+
+# Jupyter
+.ipynb_checkpoints/
+
+# macOS
+.DS_Store
+
+# IDE
+.vscode/
+.idea/
+EOFtesting.ipynb
