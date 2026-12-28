@@ -3,8 +3,12 @@ import pandas as pd
 from scipy.optimize import Bounds, LinearConstraint, milp
 from scipy.spatial.distance import pdist, squareform
 
-from democratic import agreement, gap, represented
+import argparse
+import json
 
+from config import DATA_DIR, DEFAULT_DISCUSSION, OUTPUT_DIR
+from democratic import agreement, gap, represented, validate_k
+from discussion import Discussion
 
 def preference_distances(discussion):
     # Count disagreements to avoid floating-point comparisons between radii.
@@ -110,3 +114,62 @@ def harmonic_committee(frontier):
     )
 
     return ranked.iloc[0]["committee"]
+
+def save_committee(discussion, frontier):
+    committee = harmonic_committee(frontier)
+    k = len(committee)
+
+    directory = OUTPUT_DIR / discussion.name / f"k_{k}"
+    directory.mkdir(parents=True, exist_ok=True)
+
+    selected = frontier[
+        frontier["committee"].apply(lambda ids: ids == committee)
+    ].iloc[0]
+
+    result = {
+        "discussion": discussion.name,
+        "k": k,
+        "committee": committee,
+        "represented": float(selected["represented"]),
+        "agreement": float(selected["agreement"]),
+        "gap": float(selected["gap"]),
+        "harmonic": float(selected["harmonic"]),
+    }
+
+    path = directory / "committee.json"
+
+    with open(path, "w", encoding="utf-8") as file:
+        json.dump(result, file, indent=4, ensure_ascii=False)
+
+    print(f"Committee saved in: {path}")
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
+    parser.add_argument("--k", type=int, default=12)
+    args = parser.parse_args()
+
+    discussion = Discussion(DATA_DIR / args.discussion)
+
+    validate_k(discussion, args.k)
+
+    print(f"Discussion: {discussion.name}")
+    print(f"Participants: {len(discussion.votes)}")
+    print(f"Proposals: {len(discussion.proposals)}")
+    print(f"Committee size: {args.k}")
+
+    print("\nComputing Pareto frontier...")
+
+    frontier = pareto_frontier(discussion, args.k)
+
+    print(frontier.drop(columns="committee").to_string(index=False))
+
+    committee = harmonic_committee(frontier)
+
+    print("\nHarmonic committee")
+    print(f"Proposal IDs: {committee}")
+    print(f"Represented: {represented(discussion, committee):.2f}%")
+    print(f"Agreement: {agreement(discussion, committee):.2f}%")
+    print(f"Gap: {gap(discussion, committee):.4f}")
+
+    save_committee(discussion, frontier)

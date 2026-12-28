@@ -14,7 +14,7 @@ venv/
 # Datasets and generated artifacts
 data/
 embeddings/
-outputs/
+output/
 results/
 models/
 *.npy

@@ -6,6 +6,16 @@ from config import OLLAMA_HOST, LLM_MODEL
 
 client = Client(host=OLLAMA_HOST, timeout=300)
 
+SYSTEM_PROMPT = """
+You summarize citizen policy proposals grouped around a democratically
+selected seed.
+
+Preserve the seed's full meaning. Maximize coverage of distinct demands.
+Merge equivalent and complementary demands while preserving opposing viewpoints.
+Do not invent demands or imply consensus.
+Use concise English and return only the summary.
+""".strip()
+
 
 def generate(system_prompt, user_prompt):
     messages = [
