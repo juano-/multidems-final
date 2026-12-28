@@ -5,7 +5,7 @@ import math
 from config import DATA_DIR, DEFAULT_DISCUSSION, OUTPUT_DIR
 from discussion import Discussion
 from cluster import SPACES, load_committee
-from local import WORD_BUDGET
+from local_summary import WORD_BUDGET
 from llm.api import generate
 
 
