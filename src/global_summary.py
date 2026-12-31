@@ -11,6 +11,7 @@ from llm.api import generate
 
 MAX_ROUNDS = 3
 
+
 COMPRESSION_SYSTEM_PROMPT = """
 You compress summaries of citizen policy proposals.
 
@@ -43,7 +44,7 @@ def load_local_summaries(discussion, k, space):
 
     if not path.exists():
         raise FileNotFoundError(
-            "Local summaries not found. Run summarization.py first."
+            "Local summaries not found. Run local_summary.py first."
         )
 
     with open(path, "r", encoding="utf-8") as file:
@@ -159,6 +160,54 @@ def compress_summary(seed_text, summary, max_words):
     return compressed
 
 
+def truncate_summaries(summaries, word_budget=WORD_BUDGET):
+    summaries = [item.copy() for item in summaries]
+
+    remaining = word_budget
+
+    for item in summaries:
+        words = item["summary"].split()
+        original_count = len(words)
+
+        if original_count <= remaining:
+            remaining -= original_count
+            continue
+
+        if remaining == 0:
+            item["summary"] = ""
+            item["word_count"] = 0
+            item["truncated"] = True
+
+            print(f"Cluster {item['cluster']} omitted.")
+            continue
+
+        selected = words[:remaining]
+
+        # Prefer complete demands when truncating.
+        for i in range(len(selected) - 1, -1, -1):
+            if selected[i].endswith((".", ",", ";", "!", "?")):
+                selected = selected[:i + 1]
+                break
+
+        text = " ".join(selected).rstrip(",;")
+
+        if text and not text.endswith((".", "!", "?")):
+            text += "."
+
+        item["summary"] = text
+        item["word_count"] = len(text.split())
+        item["truncated"] = True
+
+        print(
+            f"Cluster {item['cluster']} truncated: "
+            f"{original_count} -> {item['word_count']} words."
+        )
+
+        remaining = 0
+
+    return summaries
+
+
 def selective_compression(discussion, summaries,
                           word_budget=WORD_BUDGET,
                           max_rounds=MAX_ROUNDS):
@@ -242,9 +291,16 @@ def selective_compression(discussion, summaries,
 
         target = max(1, target - 2)
 
-    raise RuntimeError(
-        f"Unable to satisfy the word budget after {max_rounds} rounds. "
+    print(
+        f"\nCompression incomplete after {max_rounds} rounds. "
         f"Remaining words: {total_words}/{word_budget}."
+    )
+
+    print("Applying approval-based truncation.")
+
+    return truncate_summaries(
+        summaries,
+        word_budget
     )
 
 
@@ -252,6 +308,7 @@ def build_global_summary(summaries):
     return " ".join(
         item["summary"].strip()
         for item in summaries
+        if item["summary"].strip()
     )
 
 
@@ -297,7 +354,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
     parser.add_argument("--k", type=int, default=12)
-    parser.add_argument("--space", choices=SPACES, default="leave_one_out")
+    parser.add_argument("--space", choices=SPACES, default="learned")
     args = parser.parse_args()
 
     discussion = Discussion(DATA_DIR / args.discussion)

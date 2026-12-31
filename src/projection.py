@@ -10,7 +10,7 @@ from llm.embeddings import load_embedding_model, generate_embeddings
 
 
 DIM = 32
-EPOCHS = 1000
+EPOCHS = 1500
 LEARNING_RATE = 1e-3
 WEIGHT_DECAY = 1e-3
 SEED = 42
@@ -74,16 +74,16 @@ def sample_pairs(approvals, rejections):
 
 
 def compute_loss(proposals, citizens, positive_indices,
-                 negative_indices, counts, leave_one_out):
+                 negative_indices, counts):
 
     positive = proposals[positive_indices]
     negative = proposals[negative_indices]
 
     anchors = citizens.unsqueeze(1)
+    counts = counts.unsqueeze(-1)
 
-    if leave_one_out:
-        counts = counts.unsqueeze(-1)
-        anchors = (counts * anchors - positive) / (counts - 1)
+    # Exclude the positive proposal from its citizen's anchor.
+    anchors = (counts * anchors - positive) / (counts - 1)
 
     positive_utility = -((anchors - positive) ** 2).sum(dim=-1)
     negative_utility = -((anchors - negative) ** 2).sum(dim=-1)
@@ -92,7 +92,7 @@ def compute_loss(proposals, citizens, positive_indices,
 
 
 def train_projection(discussion, semantic_embeddings,
-                     dim=DIM, epochs=EPOCHS, leave_one_out=True):
+                     dim=DIM, epochs=EPOCHS):
 
     torch.manual_seed(SEED)
 
@@ -102,10 +102,8 @@ def train_projection(discussion, semantic_embeddings,
     approvals = votes == 1
     rejections = votes == -1
 
-    minimum_approvals = 2 if leave_one_out else 1
-
     valid = (
-        (approvals.sum(dim=1) >= minimum_approvals)
+        (approvals.sum(dim=1) >= 2)
         & rejections.any(dim=1)
     )
 
@@ -132,7 +130,7 @@ def train_projection(discussion, semantic_embeddings,
 
     print(f"Training participants: {len(anchors)}")
     print(f"Projection dimensions: {dim}")
-    print(f"Leave-one-out: {leave_one_out}")
+    print("Training method: Leave-one-out")
 
     for epoch in range(epochs):
 
@@ -150,8 +148,7 @@ def train_projection(discussion, semantic_embeddings,
             citizens,
             positive_indices,
             negative_indices,
-            counts,
-            leave_one_out
+            counts
         )
 
         if not torch.isfinite(loss):
@@ -170,12 +167,8 @@ def train_projection(discussion, semantic_embeddings,
     return learned_embeddings, projection_matrix
 
 
-def save_projection(discussion, learned_embeddings,
-                    projection_matrix, leave_one_out=True):
-
-    method = "leave_one_out" if leave_one_out else "full_anchor"
-
-    directory = EMBEDDINGS_DIR / discussion.name / method
+def save_projection(discussion, learned_embeddings, projection_matrix):
+    directory = EMBEDDINGS_DIR / discussion.name / "learned"
     directory.mkdir(parents=True, exist_ok=True)
 
     np.save(directory / "learned.npy", learned_embeddings)
@@ -189,10 +182,7 @@ if __name__ == "__main__":
     parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
     parser.add_argument("--dim", type=int, default=DIM)
     parser.add_argument("--epochs", type=int, default=EPOCHS)
-    parser.add_argument("--full-anchor", action="store_true")
     args = parser.parse_args()
-
-    leave_one_out = not args.full_anchor
 
     discussion = Discussion(DATA_DIR / args.discussion)
 
@@ -204,12 +194,17 @@ if __name__ == "__main__":
 
     print(f"Semantic embeddings: {semantic_embeddings.shape}")
 
+    directory = EMBEDDINGS_DIR / discussion.name / "learned"
+
+    if (directory / "learned.npy").exists() and (directory / "projection.npy").exists():
+        print("[PROGRESS] Loading previously learned embeddings.")
+        raise SystemExit(0)
+
     learned_embeddings, projection_matrix = train_projection(
         discussion,
         semantic_embeddings,
         dim=args.dim,
-        epochs=args.epochs,
-        leave_one_out=leave_one_out
+        epochs=args.epochs
     )
 
     print(f"Learned embeddings: {learned_embeddings.shape}")
@@ -223,6 +218,5 @@ if __name__ == "__main__":
     save_projection(
         discussion,
         learned_embeddings,
-        projection_matrix,
-        leave_one_out
+        projection_matrix
     )

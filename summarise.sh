@@ -41,7 +41,7 @@ if [[ ! "$K" =~ ^[1-9][0-9]*$ ]]; then
 fi
 
 case "$SPACE" in
-    semantic|leave_one_out|full_anchor) ;;
+    semantic|learned) ;;
     *)
         echo "Invalid embedding space: $SPACE"
         exit 1
@@ -186,18 +186,11 @@ print(f"Semantic embeddings: {embeddings.shape}")
 PYTHON
         ;;
 
-    leave_one_out)
+    learned)
         show "Learning proposal similarities from citizens' votes."
 
         run_with_progress "$PYTHON" src/projection.py \
             "$DISCUSSION"
-        ;;
-
-    full_anchor)
-        show "Learning proposal similarities from citizens' votes."
-
-        run_with_progress "$PYTHON" src/projection.py \
-            "$DISCUSSION" --full-anchor
         ;;
 esac
 

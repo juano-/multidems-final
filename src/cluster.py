@@ -9,7 +9,7 @@ from config import DATA_DIR, DEFAULT_DISCUSSION, EMBEDDINGS_DIR, OUTPUT_DIR
 from discussion import Discussion
 
 
-SPACES = ["semantic", "leave_one_out", "full_anchor"]
+SPACES = ["semantic", "learned"]
 
 
 def load_committee(discussion, k):
@@ -166,7 +166,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
     parser.add_argument("--k", type=int, default=12)
-    parser.add_argument("--space", choices=SPACES, default="leave_one_out")
+    parser.add_argument("--space", choices=SPACES, default="learned")
     args = parser.parse_args()
 
     discussion = Discussion(DATA_DIR / args.discussion)
