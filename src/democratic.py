@@ -8,7 +8,7 @@ from scipy.spatial.distance import cdist
 DEFAULT_K = 12
 WORD_BUDGET = 250
 NARRATIVE_RESERVE = 10
-MIN_WORDS_PER_CLUSTER = 12
+MIN_WORDS_PER_CLUSTER = 10
 
 def represented(discussion, proposal_ids):
     votes = discussion.votes.loc[:, list(proposal_ids)]
