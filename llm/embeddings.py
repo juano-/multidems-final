@@ -2,14 +2,20 @@ import argparse
 import numpy as np
 
 from sentence_transformers import SentenceTransformer
-from config import DATA_DIR, DEFAULT_DISCUSSION
+from config import DATA_DIR, DEFAULT_DISCUSSION, EMBEDDING_MODEL, EMBEDDING_MODEL_DIR
 from discussion import Discussion
-
-EMBEDDING_MODEL = "Qwen/Qwen3-Embedding-0.6B"
 
 
 def load_embedding_model():
-    return SentenceTransformer(EMBEDDING_MODEL)
+    if not EMBEDDING_MODEL_DIR.is_dir():
+        raise FileNotFoundError(
+            "Embedding model not found. Run setup.sh first."
+        )
+
+    return SentenceTransformer(
+        str(EMBEDDING_MODEL_DIR),
+        local_files_only=True
+    )
 
 def generate_embeddings(model, texts, batch_size=32):
     return model.encode(
@@ -42,8 +48,6 @@ if __name__ == "__main__":
     semantic_embeddings = generate_embeddings(embedding_model, texts)
 
     print(f"Embeddings shape: {semantic_embeddings.shape}")
-
-    norms = np.linalg.norm(semantic_embeddings, axis=1)
 
     norms = np.linalg.norm(semantic_embeddings, axis=1)
 

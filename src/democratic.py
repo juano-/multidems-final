@@ -3,10 +3,9 @@ from scipy.optimize import Bounds, LinearConstraint, milp
 import argparse
 from discussion import Discussion
 from scipy.spatial.distance import cdist
+from config import DEFAULT_K, WORD_BUDGET
 
 
-DEFAULT_K = 12
-WORD_BUDGET = 250
 NARRATIVE_RESERVE = 10
 MIN_WORDS_PER_CLUSTER = 10
 

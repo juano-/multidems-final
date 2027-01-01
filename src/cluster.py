@@ -5,11 +5,17 @@ import pandas as pd
 
 from scipy.spatial.distance import cdist
 
-from config import DATA_DIR, DEFAULT_DISCUSSION, EMBEDDINGS_DIR, OUTPUT_DIR
+from config import (
+    DATA_DIR,
+    DEFAULT_DISCUSSION,
+    DEFAULT_K,
+    DEFAULT_SPACE,
+    EMBEDDINGS_DIR,
+    OUTPUT_DIR,
+    SPACES
+)
+
 from discussion import Discussion
-
-
-SPACES = ["semantic", "learned"]
 
 
 def load_committee(discussion, k):
@@ -165,8 +171,8 @@ def save_clusters(discussion, clusters, space):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
-    parser.add_argument("--k", type=int, default=12)
-    parser.add_argument("--space", choices=SPACES, default="learned")
+    parser.add_argument("--k", type=int, default=DEFAULT_K)
+    parser.add_argument("--space", choices=SPACES, default=DEFAULT_SPACE)
     args = parser.parse_args()
 
     discussion = Discussion(DATA_DIR / args.discussion)

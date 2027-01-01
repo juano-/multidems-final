@@ -2,10 +2,17 @@ import argparse
 import json
 import math
 
-from config import DATA_DIR, DEFAULT_DISCUSSION, OUTPUT_DIR
+from config import (
+    DATA_DIR,
+    DEFAULT_DISCUSSION,
+    DEFAULT_K,
+    DEFAULT_SPACE,
+    OUTPUT_DIR,
+    SPACES,
+    WORD_BUDGET
+)
 from discussion import Discussion
-from cluster import SPACES, load_committee
-from local_summary import WORD_BUDGET
+from cluster import load_committee
 from llm.api import generate
 
 
@@ -353,8 +360,8 @@ def save_global_summary(discussion, summaries, space,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
-    parser.add_argument("--k", type=int, default=12)
-    parser.add_argument("--space", choices=SPACES, default="learned")
+    parser.add_argument("--k", type=int, default=DEFAULT_K)
+    parser.add_argument("--space", choices=SPACES, default=DEFAULT_SPACE)
     args = parser.parse_args()
 
     discussion = Discussion(DATA_DIR / args.discussion)

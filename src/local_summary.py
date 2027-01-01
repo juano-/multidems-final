@@ -1,13 +1,18 @@
 import argparse
 import json
 
-from config import DATA_DIR, DEFAULT_DISCUSSION, OUTPUT_DIR
+from config import (
+    DATA_DIR,
+    DEFAULT_DISCUSSION,
+    DEFAULT_K,
+    DEFAULT_SPACE,
+    OUTPUT_DIR,
+    SPACES,
+    WORD_BUDGET
+)
 from discussion import Discussion
-from cluster import SPACES
 from llm.api import SYSTEM_PROMPT, generate
 
-
-WORD_BUDGET = 250
 
 
 def load_clusters(discussion, k, space):
@@ -121,8 +126,8 @@ def save_local_summaries(discussion, summaries, space,
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("discussion", nargs="?", default=DEFAULT_DISCUSSION)
-    parser.add_argument("--k", type=int, default=12)
-    parser.add_argument("--space", choices=SPACES, default="learned")
+    parser.add_argument("--k", type=int, default=DEFAULT_K)
+    parser.add_argument("--space", choices=SPACES, default=DEFAULT_SPACE)
     args = parser.parse_args()
 
     discussion = Discussion(DATA_DIR / args.discussion)
