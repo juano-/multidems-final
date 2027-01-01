@@ -1,4 +1,3 @@
-cat >> .gitignore <<'EOF'
 # Environment variables
 .env
 .env.*
@@ -10,6 +9,7 @@ __pycache__/
 *.py[cod]
 .venv/
 venv/
+
 
 # Datasets and generated artifacts
 data/
@@ -31,4 +31,18 @@ models/
 # IDE
 .vscode/
 .idea/
-EOFtesting.ipynb
+
+
+#Internal Experiments
+*.ipynb
+generate_summaries.sh
+experiments/
+
+# Logs
+logs/
+*.log
+
+# Model artifacts
+*.ckpt
+*.onnx
+*.safetensorsb
