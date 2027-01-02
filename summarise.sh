@@ -2,64 +2,78 @@
 
 set -euo pipefail
 
-BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+if [[ $# -ne 2 ]]; then
+    echo "Usage: ./summarise.sh DATA_DIR OUTPUT_FILE" >&2
+    exit 1
+fi
+
+if [[ ! -d "$1" || -z "$2" || -d "$2" || "$2" == */ ]]; then
+    echo "Expected a discussion directory and an output file." >&2
+    exit 1
+fi
+
+# Resolve paths before changing the working directory.
+INPUT_DIR="$(cd -- "$1" && pwd -P)"
+OUTPUT_FILE="$2"
+
+if [[ "$OUTPUT_FILE" != /* ]]; then
+    OUTPUT_FILE="$PWD/$OUTPUT_FILE"
+fi
+
+for file in proposals_en.csv participants_proposals_matrix.csv; do
+
+    if [[ ! -s "$INPUT_DIR/$file" ]]; then
+        echo "Missing or empty file: $INPUT_DIR/$file" >&2
+        exit 1
+    fi
+
+    if [[ "$OUTPUT_FILE" -ef "$INPUT_DIR/$file" ]]; then
+        echo "The output file would overwrite an input CSV." >&2
+        exit 1
+    fi
+
+done
+
+BASE_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 
 cd "$BASE_DIR"
 
 export PYTHONPATH="$BASE_DIR:$BASE_DIR/src"
 export PYTHONUNBUFFERED=1
+export HF_HUB_OFFLINE=1
 
 PYTHON="$BASE_DIR/.venv/bin/python"
 
 if [[ ! -x "$PYTHON" ]]; then
-    echo "Python environment not found. Run setup.sh first."
+    echo "Python environment not found. Run setup.sh first." >&2
     exit 1
 fi
 
-if [[ $# -lt 1 || $# -gt 3 ]]; then
-    echo "Usage: ./summarise.sh DISCUSSION [K] [SPACE]"
-    exit 1
-fi
+# Load configuration.
 
-DISCUSSION="$1"
-K="${2:-12}"
-SPACE="${3:-semantic}"
+config_value() {
+    "$PYTHON" -c 'import config, sys; print(getattr(config, sys.argv[1]))' "$1"
+}
 
-if [[ ! "$DISCUSSION" =~ ^[a-zA-Z0-9_-]+$ ]]; then
-    echo "Invalid discussion name."
-    exit 1
-fi
+K="$(config_value DEFAULT_K)"
+SPACE="$(config_value DEFAULT_SPACE)"
+OUTPUT_DIR="$(config_value OUTPUT_DIR)"
 
-if [[ ! -d "data/$DISCUSSION" ]]; then
-    echo "Discussion not found: $DISCUSSION"
-    exit 1
-fi
+DISCUSSION="${INPUT_DIR##*/}"
 
-if [[ ! "$K" =~ ^[1-9][0-9]*$ ]]; then
-    echo "Committee size must be a positive integer."
-    exit 1
-fi
-
-case "$SPACE" in
-    semantic|learned) ;;
-    *)
-        echo "Invalid embedding space: $SPACE"
-        exit 1
-        ;;
-esac
-
-OUTPUT_DIR="$("$PYTHON" -c 'from config import OUTPUT_DIR; print(OUTPUT_DIR)')"
-
-COMMITTEE_DIR="$OUTPUT_DIR/$DISCUSSION/k_$K"
-RESULT_DIR="$COMMITTEE_DIR/$SPACE"
+RESULT_DIR="$OUTPUT_DIR/$DISCUSSION/k_$K/$SPACE"
 SUMMARY_FILE="$RESULT_DIR/global_summary.txt"
 LOG_FILE="$RESULT_DIR/pipeline.log"
 
 mkdir -p "$RESULT_DIR"
+mkdir -p "$(dirname "$OUTPUT_FILE")"
 
 START_TIME=$SECONDS
 
+STAGE="Initialization"
+
 # Redirect technical output while preserving terminal access.
+
 exec 3>&1 4>&2
 exec > "$LOG_FILE" 2>&1
 
@@ -69,7 +83,6 @@ show() {
 }
 
 run_with_progress() {
-    # Forward progress messages to the terminal and log all output.
     "$@" 2>&1 | while IFS= read -r line || [[ -n "$line" ]]; do
 
         printf '%s\n' "$line"
@@ -90,95 +103,117 @@ handle_exit() {
     fi
 }
 
-STAGE="Initialization"
-
 trap handle_exit EXIT
 
-echo "Discussion: $DISCUSSION"
+echo "Started: $(date)"
+echo "Input: $INPUT_DIR"
+echo "Output: $OUTPUT_FILE"
 echo "Committee size: $K"
 echo "Embedding space: $SPACE"
-echo "Started: $(date)"
 
 show "============================================================"
 show "              MultiDems | Democratic Summarization"
 show "============================================================"
 show ""
 
-STAGE="Ollama connection"
+# Check local models.
 
-show "Checking Ollama connection..."
+STAGE="Model checks"
+
+show "Checking local models..."
 
 run_with_progress "$PYTHON" - <<'PYTHON'
-from ollama import Client
-from httpx import TimeoutException
+from httpx import HTTPError
+from ollama import Client, ResponseError
 
-from config import OLLAMA_HOST
+from config import EMBEDDING_MODEL_DIR, LLM_MODEL, OLLAMA_HOST
 
-client = Client(host=OLLAMA_HOST, timeout=5)
+
+if not EMBEDDING_MODEL_DIR.is_dir():
+    print("[PROGRESS] Embedding model missing. Run setup.sh first.")
+    raise SystemExit(1)
+
+print("[PROGRESS] Local embedding model found.")
 
 try:
-    client.list()
-except (ConnectionError, TimeoutException) as error:
-    print("[PROGRESS] Unable to connect to Ollama.")
-    print("[PROGRESS] Start Ollama in another terminal using:")
-    print("[PROGRESS] ollama serve")
-    raise RuntimeError(
-        f"Ollama is unavailable at {OLLAMA_HOST}."
-    ) from error
+    client = Client(host=OLLAMA_HOST, timeout=10)
+    client.show(LLM_MODEL)
 
-print("[PROGRESS] Ollama is running.")
+except ResponseError:
+    print(f"[PROGRESS] Cannot access {LLM_MODEL}. Check setup.sh and Ollama.")
+    raise
+
+except (ConnectionError, HTTPError):
+    print("[PROGRESS] Cannot reach Ollama.")
+    print("[PROGRESS] Start Ollama using: ollama serve")
+    raise
+
+print(f"[PROGRESS] Ollama model available: {LLM_MODEL}")
 PYTHON
+
+# Load discussion.
 
 STAGE="Discussion loading"
 
-DISCUSSION_INFO=$("$PYTHON" - "$DISCUSSION" <<'PYTHON'
+show ""
+show "Loading discussion..."
+
+run_with_progress "$PYTHON" - "$INPUT_DIR" <<'PYTHON'
 import sys
 
-from config import DATA_DIR
+from config import WORD_BUDGET
 from discussion import Discussion
-from local_summary import WORD_BUDGET
 
-discussion = Discussion(DATA_DIR / sys.argv[1])
 
-print(f"Discussion: {discussion.name}")
-print(f"Participants: {len(discussion.votes)}")
-print(f"Proposals: {len(discussion.proposals)}")
-print(f"Word limit: {WORD_BUDGET}")
+discussion = Discussion(sys.argv[1])
+
+print(f"[PROGRESS] Discussion: {discussion.name}")
+print(f"[PROGRESS] Participants: {len(discussion.votes)}")
+print(f"[PROGRESS] Proposals: {len(discussion.proposals)}")
+print(f"[PROGRESS] Word limit: {WORD_BUDGET}")
 PYTHON
-)
 
-show ""
-show "$DISCUSSION_INFO"
+show "    Committee size: $K"
+show "    Embedding space: $SPACE"
+
+# Step 1. Representative selection.
 
 STAGE="Representative selection"
 
 show ""
 show "[1/5] Selecting $K representative proposals"
-show ""
-show "Balancing public support and diversity of opinions."
-show ""
+show "    Balancing public support and diversity of opinions."
 
 run_with_progress "$PYTHON" src/pareto.py \
-    "$DISCUSSION" --k "$K"
+    "$INPUT_DIR" --k "$K"
+
+# Step 2. Proposal embeddings.
 
 STAGE="Proposal embeddings"
 
 show ""
 show "[2/5] Computing proposal similarities"
-show ""
 
 case "$SPACE" in
-    semantic)
-        show "Identifying proposals with similar meanings."
 
-        "$PYTHON" - "$DISCUSSION" <<'PYTHON'
+    learned)
+        show "    Using proposal texts and participants' votes."
+
+        run_with_progress "$PYTHON" src/projection.py \
+            "$INPUT_DIR"
+        ;;
+
+    semantic)
+        show "    Using the meaning of each proposal."
+
+        run_with_progress "$PYTHON" - "$INPUT_DIR" <<'PYTHON'
 import sys
 
-from config import DATA_DIR
 from discussion import Discussion
 from projection import load_semantic_embeddings
 
-discussion = Discussion(DATA_DIR / sys.argv[1])
+
+discussion = Discussion(sys.argv[1])
 
 embeddings = load_semantic_embeddings(discussion)
 
@@ -186,104 +221,93 @@ print(f"Semantic embeddings: {embeddings.shape}")
 PYTHON
         ;;
 
-    learned)
-        show "Learning proposal similarities from citizens' votes."
-
-        run_with_progress "$PYTHON" src/projection.py \
-            "$DISCUSSION"
+    *)
+        show "    Unknown embedding space: $SPACE"
+        exit 1
         ;;
+
 esac
+
+ARGS=("$INPUT_DIR" --k "$K" --space "$SPACE")
+
+# Step 3. Proposal clustering.
 
 STAGE="Proposal clustering"
 
 show ""
 show "[3/5] Grouping proposals"
-show ""
-show "Assigning each proposal to its closest representative."
-show ""
+show "    Assigning each proposal to its closest representative."
 
-run_with_progress "$PYTHON" src/cluster.py \
-    "$DISCUSSION" --k "$K" --space "$SPACE"
+run_with_progress "$PYTHON" src/cluster.py "${ARGS[@]}"
 
-GROUP_COUNT=$("$PYTHON" - "$RESULT_DIR/clusters.json" <<'PYTHON'
-import sys
-import json
-
-with open(sys.argv[1], encoding="utf-8") as file:
-    data = json.load(file)
-
-print(len(data["clusters"]))
-PYTHON
-)
-
-show "    Groups created: $GROUP_COUNT"
+# Step 4. Local summarization.
 
 STAGE="Local summarization"
 
 show ""
 show "[4/5] Generating local summaries"
-show ""
-show "Summarizing each group around its representative proposal."
-show ""
+show "    Summarizing each group around its representative proposal."
 
-run_with_progress "$PYTHON" src/local_summary.py \
-    "$DISCUSSION" --k "$K" --space "$SPACE"
+run_with_progress "$PYTHON" src/local_summary.py "${ARGS[@]}"
 
-SUMMARY_COUNT=$("$PYTHON" - "$RESULT_DIR/local_summaries.json" <<'PYTHON'
-import sys
-import json
-
-with open(sys.argv[1], encoding="utf-8") as file:
-    data = json.load(file)
-
-print(len(data["summaries"]))
-PYTHON
-)
-
-show "    Summaries generated: $SUMMARY_COUNT/$K"
+# Step 5. Global summarization.
 
 STAGE="Global summarization"
 
 show ""
 show "[5/5] Building the final summary"
-show ""
-show "Combining local summaries within the word limit."
-show ""
+show "    Combining local summaries within the word limit."
 
-run_with_progress "$PYTHON" src/global_summary.py \
-    "$DISCUSSION" --k "$K" --space "$SPACE"
+run_with_progress "$PYTHON" src/global_summary.py "${ARGS[@]}"
 
-if [[ ! -s "$SUMMARY_FILE" ]]; then
-    echo "Global summary was not generated."
-    exit 1
-fi
+# Validate and export the final summary.
 
-WORD_COUNT=$("$PYTHON" - "$SUMMARY_FILE" <<'PYTHON'
+STAGE="Final summary validation and export"
+
+run_with_progress "$PYTHON" - "$SUMMARY_FILE" "$OUTPUT_FILE" <<'PYTHON'
 import sys
 
-from local_summary import WORD_BUDGET
+from pathlib import Path
+from tempfile import NamedTemporaryFile
 
-with open(sys.argv[1], encoding="utf-8") as file:
-    summary = file.read()
+from config import WORD_BUDGET
+
+
+source, target = map(Path, sys.argv[1:])
+
+summary = source.read_text(encoding="utf-8")
 
 words = len(summary.split())
 
 if not 0 < words <= WORD_BUDGET:
-    raise ValueError("Invalid final word count.")
+    raise ValueError(
+        f"Invalid final word count: {words}/{WORD_BUDGET}"
+    )
 
-print(f"{words}/{WORD_BUDGET}")
+if source.resolve() != target.resolve():
+
+    with NamedTemporaryFile(dir=target.parent, delete=False) as file:
+        temp = Path(file.name)
+
+    try:
+        temp.write_text(summary, encoding="utf-8")
+        temp.replace(target)
+    finally:
+        temp.unlink(missing_ok=True)
+
+print(f"[PROGRESS] Final word count: {words}/{WORD_BUDGET}")
 PYTHON
-)
-
-show "    Final word count: $WORD_COUNT"
 
 TOTAL_TIME=$((SECONDS - START_TIME))
 
+MINUTES=$((TOTAL_TIME / 60))
+SECONDS_LEFT=$((TOTAL_TIME % 60))
+
 show ""
 show "============================================================"
-show "Summarization completed in ${TOTAL_TIME}s"
+show "Summarization completed in ${MINUTES}m ${SECONDS_LEFT}s."
 show ""
-show "Saved to: output/$DISCUSSION/k_$K/$SPACE/global_summary.txt"
+show "Saved to: $OUTPUT_FILE"
 show "============================================================"
 
 echo "Finished: $(date)"
